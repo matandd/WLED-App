@@ -3,6 +3,7 @@ package ca.cgagnier.wlednativeandroid.service
 import ca.cgagnier.wlednativeandroid.model.Branch
 import ca.cgagnier.wlednativeandroid.model.Device
 import ca.cgagnier.wlednativeandroid.model.Version
+import ca.cgagnier.wlednativeandroid.model.isBleOnlyAddress
 import ca.cgagnier.wlednativeandroid.model.wledapi.DeviceStateInfo
 import ca.cgagnier.wlednativeandroid.model.wledapi.State
 import ca.cgagnier.wlednativeandroid.repository.DeviceStore
@@ -13,10 +14,12 @@ import ca.cgagnier.wlednativeandroid.service.update.explicitRepository
 import ca.cgagnier.wlednativeandroid.service.websocket.DeviceConnection
 import ca.cgagnier.wlednativeandroid.service.websocket.DeviceConnectionFactory
 import ca.cgagnier.wlednativeandroid.service.websocket.DeviceWithState
+import ca.cgagnier.wlednativeandroid.service.websocket.LinkTransport
 import ca.cgagnier.wlednativeandroid.service.websocket.WebsocketStatus
 import ca.cgagnier.wlednativeandroid.shared.SynchronizedObject
 import ca.cgagnier.wlednativeandroid.shared.currentTimeMillis
 import ca.cgagnier.wlednativeandroid.shared.synchronized
+import ca.cgagnier.wlednativeandroid.util.isIpAddress
 import co.touchlab.kermit.Logger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -38,6 +41,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val TAG = "DeviceConnectionManager"
+private const val UNUSABLE_IP = "0.0.0.0"
 private val logger = Logger.withTag(TAG)
 
 const val DEFAULT_BACKGROUND_PAUSE_DELAY_MS = 2_000L
@@ -83,6 +87,9 @@ class DeviceConnectionManager(
 
     private class DeviceSession(
         var address: String,
+        var bleIdAndroid: String?,
+        var bleIdIos: String?,
+        var bleCapable: Boolean,
         var connection: DeviceConnection,
         var connectionJob: Job? = null,
         var updateCheckJob: Job? = null,
@@ -149,18 +156,24 @@ class DeviceConnectionManager(
         synchronized(lock) {
             for ((mac, device) in newDeviceMap) {
                 val existing = sessions[mac]
-                if (existing == null || existing.address != device.address) {
-                    val newConn = connectionFactory.createConnection(device.address, managerScope)
+                if (existing == null || existing.endpointChanged(device)) {
+                    val newConn = connectionFactory.createConnection(device, managerScope)
                     if (existing != null) {
-                        logger.d { "Address changed for $mac to ${device.address}; reconnecting" }
+                        logger.d { "Endpoint changed for $mac; reconnecting" }
                         existing.connectionJob?.cancel()
                         existing.connectionJob = null
                         toDestroy.add(existing.connection)
                         existing.address = device.address
+                        existing.bleIdAndroid = device.bleIdAndroid
+                        existing.bleIdIos = device.bleIdIos
+                        existing.bleCapable = device.bleCapable
                         existing.connection = newConn
                     } else {
                         sessions[mac] = DeviceSession(
                             address = device.address,
+                            bleIdAndroid = device.bleIdAndroid,
+                            bleIdIos = device.bleIdIos,
+                            bleCapable = device.bleCapable,
                             connection = newConn,
                             lastSeenPersisted = device.lastSeen,
                         )
@@ -186,13 +199,16 @@ class DeviceConnectionManager(
                     session.lastSeenPersisted = device.lastSeen
                 }
             }
-            sessions.mapValues { (_, session) -> session.connection.status.value }
+            sessions.mapValues { (_, session) ->
+                session.connection.status.value to session.connection.linkTransport.value
+            }
         }
         _allDevicesWithState.update { currentList ->
             val currentMap = currentList.associateBy { it.device.macAddress }
             newDeviceList.map { device ->
                 val current = currentMap[device.macAddress]
-                val currentStatus = statusByMac[device.macAddress] ?: WebsocketStatus.DISCONNECTED
+                val currentStatus = statusByMac[device.macAddress]?.first ?: WebsocketStatus.DISCONNECTED
+                val currentTransport = statusByMac[device.macAddress]?.second ?: LinkTransport.WIFI
 
                 if (current != null) {
                     val effectiveLastSeen = maxOf(current.device.lastSeen, device.lastSeen)
@@ -209,12 +225,14 @@ class DeviceConnectionManager(
                         device = effectiveDevice,
                         websocketStatus = currentStatus,
                         updateVersionTag = updateTag,
+                        linkTransport = currentTransport,
                     )
                 } else {
                     DeviceWithState(
                         device = device,
                         stateInfo = null,
                         websocketStatus = currentStatus,
+                        linkTransport = currentTransport,
                     )
                 }
             }
@@ -280,6 +298,12 @@ class DeviceConnectionManager(
                 }
             }
             launch {
+                connection.linkTransport.collect { transport ->
+                    if (synchronized(lock) { sessions[mac]?.connection !== connection }) return@collect
+                    updateDevice(mac) { it.copy(linkTransport = transport) }
+                }
+            }
+            launch {
                 connection.incomingStateInfo.collect { stateInfo ->
                     runCatchingNonCancellation({ "Error processing frame for $mac" }) {
                         onIncomingStateInfo(mac, connection, stateInfo)
@@ -326,6 +350,7 @@ class DeviceConnectionManager(
 
         // 1. Targeted column writes if metadata changed. Only auto-update repositoryId when info
         //    explicitly carries one so legacy/fork builds omitting `repo` keep the user's source.
+        promoteWifiAddress(mac, currentDevice, stateInfo.info.ipAddress)
         val name = stateInfo.info.name
         val branch = inferBranch(currentDevice.branch, stateInfo.info.version)
         val resolvedRepoId = stateInfo.info.explicitRepository()?.let { explicitRepo ->
@@ -359,6 +384,19 @@ class DeviceConnectionManager(
             }
             resolved
         } ?: fallback
+    }
+
+    private fun DeviceSession.endpointChanged(device: Device): Boolean = address != device.address ||
+        bleIdAndroid != device.bleIdAndroid ||
+        bleIdIos != device.bleIdIos ||
+        bleCapable != device.bleCapable
+
+    private suspend fun promoteWifiAddress(mac: String, device: Device, ip: String?) {
+        if (!device.isBleOnlyAddress()) return
+        if (ip.isNullOrBlank() || ip == UNUSABLE_IP || !ip.isIpAddress()) return
+        runCatchingNonCancellation({ "Failed to promote BLE address for $mac" }) {
+            store.updateAddress(mac, ip)
+        }
     }
 
     private suspend fun persistMetadataChanges(

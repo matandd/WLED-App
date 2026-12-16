@@ -21,6 +21,7 @@ data class DeviceWithState(
     val stateInfo: DeviceStateInfo? = null,
     val websocketStatus: WebsocketStatus = WebsocketStatus.DISCONNECTED,
     val updateVersionTag: String? = null,
+    val linkTransport: LinkTransport = LinkTransport.WIFI,
 ) {
     val isOnline: Boolean
         get() = websocketStatus == WebsocketStatus.CONNECTED
@@ -36,6 +37,12 @@ enum class WebsocketStatus {
     CONNECTED,
     CONNECTING,
     DISCONNECTED,
+}
+
+/** Which link is carrying native card traffic. Wi-Fi is the default and draws no extra indicator. */
+enum class LinkTransport {
+    WIFI,
+    BLE,
 }
 
 /**

@@ -22,6 +22,8 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Bluetooth is used to find and control WLED lights when Wi-Fi is unavailable.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_wled._tcp</string>

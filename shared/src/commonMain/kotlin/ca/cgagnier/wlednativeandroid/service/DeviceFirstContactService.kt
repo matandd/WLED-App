@@ -1,17 +1,27 @@
 package ca.cgagnier.wlednativeandroid.service
 
 import ca.cgagnier.wlednativeandroid.model.Device
+import ca.cgagnier.wlednativeandroid.model.bleOnlyAddress
+import ca.cgagnier.wlednativeandroid.model.hasNetworkAddress
+import ca.cgagnier.wlednativeandroid.model.macLookupKeys
+import ca.cgagnier.wlednativeandroid.model.normalizeWledMac
 import ca.cgagnier.wlednativeandroid.model.wledapi.Info
 import ca.cgagnier.wlednativeandroid.repository.DeviceRepository
 import ca.cgagnier.wlednativeandroid.repository.RepositoryDao
 import ca.cgagnier.wlednativeandroid.repository.getOrCreateRepositoryId
 import ca.cgagnier.wlednativeandroid.service.api.DeviceApiFactory
+import ca.cgagnier.wlednativeandroid.service.ble.BleIdentityProvider
+import ca.cgagnier.wlednativeandroid.service.ble.BleInfoSummary
+import ca.cgagnier.wlednativeandroid.service.ble.BleRequestGateway
+import ca.cgagnier.wlednativeandroid.service.ble.BleSighting
 import ca.cgagnier.wlednativeandroid.service.update.explicitRepository
 import ca.cgagnier.wlednativeandroid.service.update.getRepositoryFromInfo
 import ca.cgagnier.wlednativeandroid.util.isIpAddress
 import ca.cgagnier.wlednativeandroid.util.sanitizeAddress
 import co.touchlab.kermit.Logger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 private const val TAG = "DeviceFirstContactService"
 private val logger = Logger.withTag(TAG)
@@ -39,12 +49,18 @@ class DeviceFirstContactService(
     private val repository: DeviceRepository,
     private val deviceApiFactory: DeviceApiFactory,
     private val onDeviceAddressUpdated: suspend (Device) -> Unit = {},
+    private val bleGateway: BleRequestGateway = BleRequestGateway.Unavailable,
+    private val bleIdentity: BleIdentityProvider = BleIdentityProvider(),
 ) {
     constructor(
         repositoryDao: RepositoryDao,
         repository: DeviceRepository,
         deviceApiFactory: DeviceApiFactory,
     ) : this(repositoryDao, repository, deviceApiFactory, {})
+
+    private val bleLock = Mutex()
+    private val bleKnown = mutableSetOf<String>()
+    private val bleInFlight = mutableSetOf<String>()
 
     /**
      * Fetches device information using its address, then ensures a corresponding
@@ -180,6 +196,82 @@ class DeviceFirstContactService(
         )
         onDeviceAddressUpdated(updatedDevice)
         return updatedDevice
+    }
+
+    /**
+     * A BLE advertisement. Reads INFO once to learn the Wi-Fi MAC, then joins or creates the device.
+     * Later advertisements for the same peripheral only refresh the in-memory "known" set.
+     */
+    suspend fun processBleSighting(sighting: BleSighting) {
+        val shouldRead = bleLock.withLock {
+            if (sighting.platformId in bleKnown || sighting.platformId in bleInFlight) {
+                false
+            } else {
+                bleInFlight += sighting.platformId
+                true
+            }
+        }
+        if (!shouldRead) return
+        try {
+            if (repository.findDeviceByPlatformBleId(sighting.platformId) != null) {
+                rememberBle(sighting.platformId)
+                return
+            }
+            val summary = bleGateway.readInfoSummary(sighting.platformId)
+            upsertFromBleSummary(sighting.platformId, summary)
+            rememberBle(sighting.platformId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            // A failed INFO read should be retried on the next advertisement.
+            logger.e(e) { "BLE discovery failed for ${sighting.platformId}" }
+        } finally {
+            bleLock.withLock { bleInFlight.remove(sighting.platformId) }
+        }
+    }
+
+    private suspend fun rememberBle(platformId: String) {
+        bleLock.withLock {
+            bleKnown += platformId
+            bleInFlight.remove(platformId)
+        }
+    }
+
+    private suspend fun upsertFromBleSummary(platformId: String, summary: BleInfoSummary) {
+        val mac = normalizeWledMac(summary.mac)
+        if (mac.isEmpty()) {
+            logger.e { "BLE INFO for $platformId has no MAC: $summary" }
+            return
+        }
+        val existing = findByMacKeys(summary.mac)
+        if (existing == null) {
+            val created = bleIdentity.writer.stamp(
+                Device(
+                    macAddress = mac,
+                    address = bleOnlyAddress(mac),
+                    originalName = summary.name,
+                    bleCapable = true,
+                ),
+                platformId,
+            )
+            repository.insert(created)
+            logger.i { "Added BLE device $mac (${summary.name})" }
+            return
+        }
+        bleIdentity.writer.persist(repository, existing.macAddress, platformId)
+        if (summary.name.isNotBlank() && summary.name != existing.originalName) {
+            repository.updateOriginalName(existing.macAddress, summary.name)
+        }
+        if (!existing.hasNetworkAddress()) {
+            logger.d { "BLE device ${existing.macAddress} still has no Wi-Fi address" }
+        }
+    }
+
+    private suspend fun findByMacKeys(rawMac: String): Device? {
+        for (key in macLookupKeys(rawMac)) {
+            repository.findDeviceByMacAddress(key)?.let { return it }
+        }
+        return null
     }
 
     /**

@@ -5,6 +5,7 @@ import Foundation
 final class FakeDiscoveryService: DeviceDiscovering {
     var onDeviceDiscovered: ((_ address: String, _ macAddress: String?) -> Void)?
     var onLocalNetworkPermissionChanged: ((_ isGranted: Bool) -> Void)?
+    var onBleSighting: ((_ platformId: String, _ name: String?, _ rssi: Int) -> Void)?
     private(set) var scanCallCount = 0
     private(set) var stopCallCount = 0
 

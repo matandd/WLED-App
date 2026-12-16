@@ -39,6 +39,15 @@ interface DeviceDao {
     @Query("UPDATE Device2 SET repositoryId = :repositoryId WHERE macAddress = :macAddress")
     suspend fun updateRepositoryId(macAddress: String, repositoryId: Long)
 
+    @Query("UPDATE Device2 SET bleIdAndroid = :bleId, bleCapable = 1 WHERE macAddress = :macAddress")
+    suspend fun updateBleAndroidId(macAddress: String, bleId: String)
+
+    @Query("UPDATE Device2 SET bleIdIos = :bleId, bleCapable = 1 WHERE macAddress = :macAddress")
+    suspend fun updateBleIosId(macAddress: String, bleId: String)
+
+    @Query("SELECT * FROM Device2 WHERE bleIdAndroid = :platformId OR bleIdIos = :platformId LIMIT 1")
+    suspend fun findDeviceByPlatformBleId(platformId: String): Device?
+
     @Delete
     suspend fun delete(device: Device)
 

@@ -19,8 +19,6 @@ class DeviceRepository(private val deviceDao: DeviceDao) : DeviceStore {
         deviceDao.insert(device)
     }
 
-    suspend fun updateAddress(macAddress: String, address: String) = deviceDao.updateAddress(macAddress, address)
-
     override suspend fun updateOriginalName(macAddress: String, originalName: String) =
         deviceDao.updateOriginalName(macAddress, originalName)
 
@@ -40,6 +38,15 @@ class DeviceRepository(private val deviceDao: DeviceDao) : DeviceStore {
 
     override suspend fun updateLastSeen(macAddress: String, lastSeen: Long) =
         deviceDao.updateLastSeen(macAddress, lastSeen)
+
+    override suspend fun updateAddress(macAddress: String, address: String) =
+        deviceDao.updateAddress(macAddress, address)
+
+    suspend fun updateBleAndroidId(macAddress: String, bleId: String) = deviceDao.updateBleAndroidId(macAddress, bleId)
+
+    suspend fun updateBleIosId(macAddress: String, bleId: String) = deviceDao.updateBleIosId(macAddress, bleId)
+
+    suspend fun findDeviceByPlatformBleId(platformId: String): Device? = deviceDao.findDeviceByPlatformBleId(platformId)
 
     override suspend fun delete(device: Device) {
         deviceDao.delete(device)

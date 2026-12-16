@@ -21,6 +21,10 @@ import ca.cgagnier.wlednativeandroid.service.NetworkConnectivityManager
 import ca.cgagnier.wlednativeandroid.service.api.DeviceApiFactory
 import ca.cgagnier.wlednativeandroid.service.api.createHttpClient
 import ca.cgagnier.wlednativeandroid.service.api.github.GithubApi
+import ca.cgagnier.wlednativeandroid.service.ble.BleCentralProvider
+import ca.cgagnier.wlednativeandroid.service.ble.BleIdentityProvider
+import ca.cgagnier.wlednativeandroid.service.ble.IosBleCentralAdapter
+import ca.cgagnier.wlednativeandroid.service.ble.IosBleIdentity
 import ca.cgagnier.wlednativeandroid.service.soundsync.SoundSyncDeviceConfigService
 import ca.cgagnier.wlednativeandroid.service.update.DeviceUpdateManager
 import ca.cgagnier.wlednativeandroid.service.update.ReleaseService
@@ -48,6 +52,10 @@ internal val iosPlatformModule
         }
         single<HttpClient> { DeviceApiFactory.createHttpClient(json = get()) } onClose { it?.close() }
         single<NetworkConnectivityManager> { IosNetworkConnectivityManager(get()) }
+        single(createdAtStart = true) {
+            get<BleCentralProvider>().central = IosBleCentralAdapter()
+            get<BleIdentityProvider>().writer = IosBleIdentity
+        }
     }
 
 /**

@@ -15,6 +15,7 @@
     <string name="cancel">Abbrechen</string>
     <string name="default_device_name">(Neues Gerät)</string>
     <string name="is_offline">Offline</string>
+    <string name="device_transport_bluetooth">Bluetooth</string>
     <string name="offline_less_than_minute">Offline, seit weniger als einer Minute</string>
     <plurals name="offline_minutes">
         <item quantity="one">Offline, seit %d Minute</item>

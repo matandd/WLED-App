@@ -11,6 +11,8 @@ import ca.cgagnier.wlednativeandroid.service.DeviceDiscovery
 import ca.cgagnier.wlednativeandroid.service.DeviceFirstContactService
 import ca.cgagnier.wlednativeandroid.service.DiscoveredDevice
 import ca.cgagnier.wlednativeandroid.service.NetworkConnectivityManager
+import ca.cgagnier.wlednativeandroid.service.ble.BleCentral
+import ca.cgagnier.wlednativeandroid.service.ble.NoOpBleCentral
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,6 +36,7 @@ class DeviceListDetailViewModel(
     networkManager: NetworkConnectivityManager,
     private val deviceFirstContactService: DeviceFirstContactService,
     private val discoveryService: DeviceDiscovery,
+    private val bleCentral: BleCentral = NoOpBleCentral,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val processLifecycle: Lifecycle? = null,
 ) : ViewModel(),
@@ -56,6 +59,11 @@ class DeviceListDetailViewModel(
         viewModelScope.launch {
             discoveryService.discoveredDevices.collect { device ->
                 deviceDiscovered(device)
+            }
+        }
+        viewModelScope.launch {
+            bleCentral.sightings.collect { sighting ->
+                deviceFirstContactService.processBleSighting(sighting)
             }
         }
         observeAutoDiscoveryChanges()
@@ -112,6 +120,7 @@ class DeviceListDetailViewModel(
             if (!shouldStart()) return@launch
             Log.i(TAG, "Starting timed device discovery")
             discoveryService.start()
+            bleCentral.startScan()
             delay(timeMillis)
             Log.i(TAG, "Timed device discovery elapsed, stopping discovery")
             discoveryService.stop()
@@ -138,6 +147,7 @@ class DeviceListDetailViewModel(
         timedDiscoveryJob?.cancel()
         timedDiscoveryJob = null
         discoveryService.stop()
+        bleCentral.stopScan()
     }
 
     private fun deviceDiscovered(device: DiscoveredDevice) {

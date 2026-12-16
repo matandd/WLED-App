@@ -59,6 +59,19 @@ class DeviceFirstContactServiceTest {
             devices[key]?.let { devices[key] = it.copy(repositoryId = repositoryId) }
         }
 
+        override suspend fun updateBleAndroidId(macAddress: String, bleId: String) {
+            val key = macAddress.lowercase()
+            devices[key]?.let { devices[key] = it.copy(bleIdAndroid = bleId, bleCapable = true) }
+        }
+
+        override suspend fun updateBleIosId(macAddress: String, bleId: String) {
+            val key = macAddress.lowercase()
+            devices[key]?.let { devices[key] = it.copy(bleIdIos = bleId, bleCapable = true) }
+        }
+
+        override suspend fun findDeviceByPlatformBleId(platformId: String): Device? =
+            devices.values.firstOrNull { it.bleIdAndroid == platformId || it.bleIdIos == platformId }
+
         override suspend fun delete(device: Device) {
             devices.remove(device.macAddress.lowercase())
         }

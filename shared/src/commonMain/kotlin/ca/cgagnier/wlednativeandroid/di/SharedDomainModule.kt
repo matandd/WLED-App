@@ -16,7 +16,15 @@ import org.koin.dsl.onClose
 internal val sharedDomainModule: Module
     get() = module {
         singleOf(::AddressValidator)
-        single { DeviceFirstContactService(get(), get(), get()) }
+        single {
+            DeviceFirstContactService(
+                repositoryDao = get(),
+                repository = get(),
+                deviceApiFactory = get(),
+                bleGateway = get(),
+                bleIdentity = get(),
+            )
+        }
         single { ReleaseService(get(), get(), get(IO_DISPATCHER)) }
         singleOf(::DeviceUpdateManager)
         single<UpdateTagResolver> { get<DeviceUpdateManager>() }

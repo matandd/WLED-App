@@ -71,7 +71,9 @@ import androidx.graphics.shapes.RoundedPolygon
 import ca.cgagnier.wlednativeandroid.R
 import ca.cgagnier.wlednativeandroid.model.AP_MODE_MAC_ADDRESS
 import ca.cgagnier.wlednativeandroid.model.Device
+import ca.cgagnier.wlednativeandroid.model.displayAddress
 import ca.cgagnier.wlednativeandroid.service.websocket.DeviceWithState
+import ca.cgagnier.wlednativeandroid.service.websocket.LinkTransport
 import ca.cgagnier.wlednativeandroid.service.websocket.WebsocketStatus
 import ca.cgagnier.wlednativeandroid.ui.preview.DevicePreviewParameterProvider
 import kotlinx.coroutines.delay
@@ -126,8 +128,9 @@ fun DeviceInfoTwoRows(
                     modifier = Modifier.flex { shrink(0f) },
                 )
             }
+            if (device.linkTransport == LinkTransport.BLE && device.isOnline) BluetoothTransportIcon()
             Text(
-                device.device.address,
+                device.device.displayAddress(),
                 style = MaterialTheme.typography.labelMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -157,6 +160,18 @@ fun DeviceInfoTwoRows(
             )
         }
     }
+}
+
+@Composable
+private fun FlexBoxScope.BluetoothTransportIcon() {
+    Icon(
+        painter = painterResource(R.drawable.ic_bluetooth),
+        contentDescription = stringResource(R.string.device_transport_bluetooth),
+        modifier = Modifier
+            .padding(end = 4.dp)
+            .size(14.dp)
+            .flex { shrink(0f) },
+    )
 }
 
 @Composable

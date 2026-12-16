@@ -135,10 +135,13 @@ class DeviceConnectionManagerTest {
         val createdConnections = mutableMapOf<String, FakeDeviceConnection>()
         var onConnectionCreated: ((FakeDeviceConnection) -> Unit)? = null
 
-        override fun createConnection(address: String, scope: CoroutineScope): DeviceConnection {
-            val connection = FakeDeviceConnection(address)
+        override fun createConnection(
+            device: ca.cgagnier.wlednativeandroid.model.Device,
+            scope: CoroutineScope,
+        ): DeviceConnection {
+            val connection = FakeDeviceConnection(device.address)
             onConnectionCreated?.invoke(connection)
-            createdConnections[address] = connection
+            createdConnections[device.address] = connection
             return connection
         }
     }

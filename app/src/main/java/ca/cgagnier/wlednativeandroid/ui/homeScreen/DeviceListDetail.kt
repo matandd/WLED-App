@@ -67,6 +67,12 @@ fun DeviceListDetail(
             viewModel.onLocalNetworkPermissionGranted()
         },
     )
+    BlePermissionEffect(
+        onGranted = {
+            deviceWebsocketListViewModel.refreshOfflineDevices()
+            viewModel.onLocalNetworkPermissionGranted()
+        },
+    )
 
     LaunchedEffect(initialDeviceMacAddress) {
         if (initialDeviceMacAddress != null) {

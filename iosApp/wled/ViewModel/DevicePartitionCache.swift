@@ -36,6 +36,9 @@ final class DevicePartitionCache {
                 if existing.websocketStatus != shared.websocketStatus {
                     existing.websocketStatus = shared.websocketStatus
                 }
+                if existing.linkTransport != shared.linkTransport {
+                    existing.linkTransport = shared.linkTransport
+                }
                 if existing.availableUpdateVersion != shared.updateVersionTag {
                     existing.availableUpdateVersion = shared.updateVersionTag
                 }
@@ -44,6 +47,7 @@ final class DevicePartitionCache {
                 let newDevice = DeviceWithState(initialDevice: shared.device)
                 newDevice.stateInfo = shared.stateInfo
                 newDevice.websocketStatus = shared.websocketStatus
+                newDevice.linkTransport = shared.linkTransport
                 newDevice.availableUpdateVersion = shared.updateVersionTag
                 deviceMap[mac] = newDevice
                 wrapper = newDevice

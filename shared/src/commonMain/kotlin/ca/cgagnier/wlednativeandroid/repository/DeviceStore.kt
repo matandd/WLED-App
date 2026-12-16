@@ -17,5 +17,6 @@ interface DeviceStore {
     suspend fun updateSkipUpdateTag(macAddress: String, skipUpdateTag: String)
     suspend fun updateRepositoryId(macAddress: String, repositoryId: Long)
     suspend fun updateLastSeen(macAddress: String, lastSeen: Long)
+    suspend fun updateAddress(macAddress: String, address: String) = Unit
     suspend fun delete(device: Device)
 }

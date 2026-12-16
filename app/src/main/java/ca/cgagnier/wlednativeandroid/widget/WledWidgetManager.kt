@@ -190,7 +190,11 @@ class WledWidgetManager internal constructor(
         val device = deviceRepository.findDeviceByMacAddress(widgetData.macAddress)
         val targetAddress = device?.address ?: widgetData.address
 
-        val api = deviceApiFactory.create(targetAddress, WIDGET_REQUEST_TIMEOUT_SECONDS)
+        val api = if (device != null) {
+            deviceApiFactory.create(device, WIDGET_REQUEST_TIMEOUT_SECONDS)
+        } else {
+            deviceApiFactory.create(targetAddress, WIDGET_REQUEST_TIMEOUT_SECONDS)
+        }
         val response = api.postJson(jsonPost)
 
         val body = response.body

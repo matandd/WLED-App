@@ -6,6 +6,7 @@ import OSLog
 protocol DeviceDiscovering: AnyObject {
     var onDeviceDiscovered: ((_ address: String, _ macAddress: String?) -> Void)? { get set }
     var onLocalNetworkPermissionChanged: ((_ isGranted: Bool) -> Void)? { get set }
+    var onBleSighting: ((_ platformId: String, _ name: String?, _ rssi: Int) -> Void)? { get set }
 
     func scan(duration: Duration?)
     func stop()
@@ -27,6 +28,7 @@ final class DiscoveryService: DeviceDiscovering {
 
     var onDeviceDiscovered: ((_ address: String, _ macAddress: String?) -> Void)?
     var onLocalNetworkPermissionChanged: ((_ isGranted: Bool) -> Void)?
+    var onBleSighting: ((_ platformId: String, _ name: String?, _ rssi: Int) -> Void)?
 
     private var browser: NWBrowser?
     private var activeConnections: [ObjectIdentifier: NWConnection] = [:]
@@ -81,6 +83,12 @@ final class DiscoveryService: DeviceDiscovering {
         }
 
         browser.start(queue: DispatchQueue.main)
+        AppBleCentral.shared.onSighting = { [weak self] platformId, name, rssi in
+            Task { @MainActor [weak self] in
+                self?.onBleSighting?(platformId, name, rssi)
+            }
+        }
+        AppBleCentral.shared.startScan()
 
         if let duration {
             autoStopTask = Task { [weak self] in
@@ -92,6 +100,12 @@ final class DiscoveryService: DeviceDiscovering {
     }
 
     func stop() {
+        stopBrowser()
+        AppBleCentral.shared.stopScan()
+    }
+
+    /// Bonjour teardown. A browser failure must not drop the BLE scan.
+    private func stopBrowser() {
         autoStopTask?.cancel()
         autoStopTask = nil
 
@@ -113,7 +127,7 @@ final class DiscoveryService: DeviceDiscovering {
         switch newState {
         case .failed(let error):
             Self.logger.error("NWBrowser entered failed state: \(error.localizedDescription)")
-            stop()
+            stopBrowser()
         case .ready:
             Self.logger.debug("NWBrowser ready for Bonjour discovery")
             isLocalNetworkGranted = true

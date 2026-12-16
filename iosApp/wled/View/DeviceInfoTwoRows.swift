@@ -25,12 +25,17 @@ struct DeviceInfoTwoRows: View {
                         .labelStyle(.iconOnly)
                         .font(.subheadline.leading(.tight))
                 }
+                if device.linkTransport == .ble && device.isOnline {
+                    Image(systemName: "bluetooth")
+                        .font(.caption2)
+                        .accessibilityLabel(Text("Bluetooth"))
+                }
             }
             HStack(spacing: 4) {
                 if showWebsocketStatus {
                     WebsocketStatusIndicator(currentStatus: device.websocketStatus)
                 }
-                Text(device.device.address)
+                Text(device.device.displayAddress())
                     .lineLimit(1)
                     .fixedSize()
                     .lineSpacing(0)

@@ -22,6 +22,7 @@ final class DeviceWithState: Identifiable {
     var device: Device
     var stateInfo: DeviceStateInfo?
     var websocketStatus: WebsocketStatus = .disconnected
+    var linkTransport: Shared.LinkTransport = .wifi
     var availableUpdateVersion: String?
 
     nonisolated let id: String

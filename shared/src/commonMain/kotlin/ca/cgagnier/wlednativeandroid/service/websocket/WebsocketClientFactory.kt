@@ -18,13 +18,7 @@ class WebsocketClientFactory(
     private val json: Json,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : DeviceConnectionFactory {
-    override fun createConnection(address: String, scope: CoroutineScope): DeviceConnection = WebsocketClient(
-        address = address,
-        httpClient = httpClient,
-        json = json,
-        coroutineDispatcher = dispatcher,
-        coroutineScope = scope,
-    )
+    override fun createConnection(device: Device, scope: CoroutineScope): DeviceConnection = create(device, scope)
 
     /**
      * Creates a new WebsocketClient for the given device.

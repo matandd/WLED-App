@@ -21,6 +21,11 @@ import ca.cgagnier.wlednativeandroid.service.NetworkConnectivityManager
 import ca.cgagnier.wlednativeandroid.service.WidgetStateSync
 import ca.cgagnier.wlednativeandroid.service.api.DeviceApiFactory
 import ca.cgagnier.wlednativeandroid.service.api.createHttpClient
+import ca.cgagnier.wlednativeandroid.service.ble.AndroidBleCentral
+import ca.cgagnier.wlednativeandroid.service.ble.AndroidBleIdentity
+import ca.cgagnier.wlednativeandroid.service.ble.BleCentral
+import ca.cgagnier.wlednativeandroid.service.ble.BleCentralProvider
+import ca.cgagnier.wlednativeandroid.service.ble.BleIdentityProvider
 import ca.cgagnier.wlednativeandroid.service.soundsync.SoundSyncManager
 import ca.cgagnier.wlednativeandroid.ui.ChangelogViewModel
 import ca.cgagnier.wlednativeandroid.ui.MainViewModel
@@ -101,6 +106,13 @@ val appModule: Module = module {
         AndroidDeviceDiscovery(androidContext())
     }
 
+    single { AndroidBleCentral(androidContext()) }
+    single<BleCentral> { get<AndroidBleCentral>() }
+    single(createdAtStart = true) {
+        get<BleCentralProvider>().central = get<AndroidBleCentral>()
+        get<BleIdentityProvider>().writer = AndroidBleIdentity
+    }
+
     single<Lifecycle> {
         ProcessLifecycleOwner.get().lifecycle
     }
@@ -120,6 +132,8 @@ val appModule: Module = module {
             onDeviceAddressUpdated = { updatedDevice ->
                 widgetManager.updateWidgetDeviceDetails(context, updatedDevice)
             },
+            bleGateway = get(),
+            bleIdentity = get(),
         )
     }
 
@@ -203,6 +217,7 @@ val appModule: Module = module {
             networkManager = get(),
             deviceFirstContactService = get(),
             discoveryService = get(),
+            bleCentral = get(),
             ioDispatcher = get(IO_DISPATCHER),
             processLifecycle = getOrNull<Lifecycle>(),
         )

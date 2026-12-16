@@ -1,10 +1,14 @@
 package ca.cgagnier.wlednativeandroid.service.api
 
 import ca.cgagnier.wlednativeandroid.model.Device
+import ca.cgagnier.wlednativeandroid.model.canUseBle
 import ca.cgagnier.wlednativeandroid.model.wledapi.DeviceConfig
 import ca.cgagnier.wlednativeandroid.model.wledapi.Info
 import ca.cgagnier.wlednativeandroid.model.wledapi.JsonPost
 import ca.cgagnier.wlednativeandroid.model.wledapi.State
+import ca.cgagnier.wlednativeandroid.service.ble.BleDeviceApi
+import ca.cgagnier.wlednativeandroid.service.ble.BleRequestGateway
+import ca.cgagnier.wlednativeandroid.service.ble.SelectingDeviceApi
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.timeout
@@ -207,7 +211,10 @@ val defaultJson = Json {
  *
  * @param defaultHttpClient The HttpClient instance to use for underlying HTTP transport.
  */
-class DeviceApiFactory(private val defaultHttpClient: HttpClient) {
+class DeviceApiFactory(
+    private val defaultHttpClient: HttpClient,
+    private val bleGateway: BleRequestGateway = BleRequestGateway.Unavailable,
+) {
 
     /**
      * Create a new DeviceApi instance from a device address.
@@ -224,7 +231,16 @@ class DeviceApiFactory(private val defaultHttpClient: HttpClient) {
      *
      * @param device The device to create the API for.
      */
-    fun create(device: Device): DeviceApi = create(device.getDeviceUrl())
+    fun create(device: Device): DeviceApi = createSelecting(device, timeoutMillis = null)
+
+    /**
+     * HTTP client with [timeout] seconds, falling back to BLE when [device] is BLE-capable.
+     * Firmware upload still uses HTTP only.
+     */
+    fun create(device: Device, timeout: Long): DeviceApi = createSelecting(
+        device,
+        timeoutMillis = timeout * MILLIS_PER_SECOND,
+    )
 
     /**
      * Create a new DeviceApi instance with a per-request custom timeout, reusing
@@ -239,13 +255,15 @@ class DeviceApiFactory(private val defaultHttpClient: HttpClient) {
         timeoutMillis = timeout * MILLIS_PER_SECOND,
     )
 
-    /**
-     * Create a new DeviceApi instance with a custom timeout.
-     *
-     * @param device The device to create the API for.
-     * @param timeout The custom timeout in seconds.
-     */
-    fun create(device: Device, timeout: Long): DeviceApi = create(device.getDeviceUrl(), timeout)
+    private fun createSelecting(device: Device, timeoutMillis: Long?): DeviceApi {
+        val http = KtorDeviceApi(
+            baseUrl = normalizeAddress(device.getDeviceUrl()),
+            httpClient = defaultHttpClient,
+            timeoutMillis = timeoutMillis,
+        )
+        if (!device.canUseBle()) return http
+        return SelectingDeviceApi(device, http, BleDeviceApi(device, bleGateway))
+    }
 
     private fun normalizeAddress(address: String): String =
         if (!address.startsWith("http://") && !address.startsWith("https://")) {

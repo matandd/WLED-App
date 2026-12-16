@@ -42,6 +42,9 @@ final class AppDatabase: Sendable {
         config: DeviceConnectionManagerConfig? = nil,
         deviceApiFactory: DeviceApiFactory? = nil
     ) {
+        #if !WIDGET_EXTENSION
+        IosBleCentralRegistry.shared.install(client: AppBleCentral.shared)
+        #endif
         let container: KoinContainer
         if inMemory {
             container = KoinContainer.companion.inMemory(

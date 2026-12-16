@@ -15,6 +15,7 @@ import ca.cgagnier.wlednativeandroid.model.Repository
 import ca.cgagnier.wlednativeandroid.model.Version
 import ca.cgagnier.wlednativeandroid.repository.migrations.DbMigration7To8
 import ca.cgagnier.wlednativeandroid.repository.migrations.DbMigration8To9
+import ca.cgagnier.wlednativeandroid.repository.migrations.MIGRATION_10_11
 import ca.cgagnier.wlednativeandroid.repository.migrations.MIGRATION_9_10
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -26,7 +27,7 @@ import kotlinx.coroutines.IO
         Version::class,
         Asset::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
@@ -58,7 +59,7 @@ expect object DevicesDatabaseConstructor : RoomDatabaseConstructor<DevicesDataba
 fun <T : DevicesDatabase> RoomDatabase.Builder<T>.configureDevicesDatabase(): RoomDatabase.Builder<T> = this
     .setDriver(BundledSQLiteDriver())
     .setQueryCoroutineContext(Dispatchers.IO)
-    .addMigrations(MIGRATION_9_10)
+    .addMigrations(MIGRATION_9_10, MIGRATION_10_11)
     .addCallback(object : RoomDatabase.Callback() {
         override fun onCreate(connection: SQLiteConnection) {
             connection.execSQL(

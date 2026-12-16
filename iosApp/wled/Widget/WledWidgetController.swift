@@ -111,10 +111,12 @@ struct WledWidgetController: Sendable {
             return nil
         }
 
-        let api = database.deviceApiFactory.create(
-            address: targetAddress,
-            timeout: Self.requestTimeoutSeconds
-        )
+        let api: DeviceApi
+        if let device {
+            api = database.deviceApiFactory.create(device: device, timeout: Self.requestTimeoutSeconds)
+        } else {
+            api = database.deviceApiFactory.create(address: targetAddress, timeout: Self.requestTimeoutSeconds)
+        }
         let response = try? await api.postJson(
             state: JsonPost(
                 isOn: desiredIsOn.map(KotlinBoolean.init(bool:)),

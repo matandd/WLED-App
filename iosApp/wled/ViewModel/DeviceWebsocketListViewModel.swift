@@ -144,6 +144,9 @@ final class DeviceWebsocketListViewModel {
         resolvedDiscoveryService.onLocalNetworkPermissionChanged = { [weak self] isGranted in
             self?.localNetworkDenied = !isGranted
         }
+        resolvedDiscoveryService.onBleSighting = { [weak self] platformId, name, rssi in
+            self?.bleSighting(platformId: platformId, name: name, rssi: rssi)
+        }
     }
 
     // MARK: - Setup and loading
@@ -364,6 +367,15 @@ extension DeviceWebsocketListViewModel {
     func openSettings() {
         guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
         UIApplication.shared.open(url)
+    }
+
+    private func bleSighting(platformId: String, name: String?, rssi: Int) {
+        Task {
+            await database.waitUntilReady()
+            try? await deviceFirstContactService.processBleSighting(
+                sighting: BleSighting(platformId: platformId, name: name, rssi: Int32(rssi))
+            )
+        }
     }
 
     private func deviceDiscovered(at address: String, withMACAddress macAddress: String?) {

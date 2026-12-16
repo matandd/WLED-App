@@ -15,6 +15,7 @@
     <string name="cancel">取消</string>
     <string name="default_device_name">（新设备）</string>
     <string name="is_offline">离线</string>
+    <string name="device_transport_bluetooth">蓝牙</string>
     <string name="offline_less_than_minute">离线，不到一分钟前</string>
     <plurals name="offline_minutes">
         <item quantity="other">离线，%d 分钟前</item>
