@@ -10,6 +10,8 @@ import ca.cgagnier.wlednativeandroid.service.ble.BleIdentityProvider
 import ca.cgagnier.wlednativeandroid.service.ble.BleRequestGateway
 import ca.cgagnier.wlednativeandroid.service.ble.BleSessionManager
 import ca.cgagnier.wlednativeandroid.service.ble.TransportConnectionFactory
+import ca.cgagnier.wlednativeandroid.service.ble.WledBlePageClient
+import ca.cgagnier.wlednativeandroid.service.ble.WledBlePushHub
 import ca.cgagnier.wlednativeandroid.service.websocket.DeviceConnectionFactory
 import ca.cgagnier.wlednativeandroid.service.websocket.WebsocketClientFactory
 import kotlinx.serialization.json.Json
@@ -24,6 +26,8 @@ internal val sharedNetworkModule: Module
         single { BleIdentityProvider() }
         single { BleSessionManager(centralProvider = get(), scope = get(), json = get()) }
         single<BleRequestGateway> { get<BleSessionManager>() }
+        single { WledBlePageClient(get()) }
+        single { WledBlePushHub(sessions = get(), scope = get(), json = get()) }
         singleOf(::DeviceApiFactory)
         single { WebsocketClientFactory(get(), get(), get(IO_DISPATCHER)) }
         single<DeviceConnectionFactory> {

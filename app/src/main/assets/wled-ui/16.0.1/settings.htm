@@ -1,0 +1,18 @@
+<!DOCTYPE html> <html lang=en> <head> <meta charset=UTF-8> <meta content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" name=viewport> <title>WLED Settings</title> <script>!function e(){const o=document.createElement("script");o.src="common.js",o.onload=()=>{getLoc(),loadJS(getURL("/settings/s.js?p=0"),!1)},o.onerror=()=>setTimeout(e,100),document.head.appendChild(o)}()</script> <style> @import url("style.css");
+		body {
+			height: 100px;
+			margin: 0 auto;
+			max-width: 520px;
+		}
+		html {
+			--h: 9vh;
+		}
+		button {
+			display: block;
+			border-radius: var(--h);
+			font-size: clamp(1rem, 6vw, 2rem);
+			height: var(--h);
+			width: calc(100% - 40px);
+			margin: 2vh auto 0;
+			padding: 0;
+		} </style> </head> <body> <button onclick='window.location=getURL("/")' type=submit id=b>Back</button> <button onclick='window.location=getURL("/settings/wifi")' type=submit>WiFi & Network</button> <button onclick='window.location=getURL("/settings/leds")' type=submit>LED & Hardware</button> <button onclick='window.location=getURL("/settings/pins")' type=submit>Pin Info</button> <button onclick='window.location=getURL("/settings/2D")' type=submit id=2dbtn>2D Configuration</button> <button onclick='window.location=getURL("/settings/ui")' type=submit>User Interface</button> <button onclick='window.location=getURL("/settings/dmx")' type=submit id=dmxbtn style=display:none>DMX Output</button> <button onclick='window.location=getURL("/settings/sync")' type=submit>Sync Interfaces</button> <button onclick='window.location=getURL("/settings/time")' type=submit>Time & Macros</button> <button onclick='window.location=getURL("/settings/um")' type=submit>Usermods</button> <button onclick='window.location=getURL("/settings/sec")' type=submit>Security & Updates</button> </body> </html>

@@ -6,6 +6,7 @@ import ca.cgagnier.wlednativeandroid.service.api.defaultJson
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
@@ -119,6 +120,15 @@ class BleSessionManager(
         val link = acquire(device)
         return try {
             link.request(body, timeoutMs)
+        } finally {
+            release(device)
+        }
+    }
+
+    fun rawPushes(device: Device): Flow<JsonObject> = flow {
+        val link = acquire(device)
+        try {
+            link.pushes.collect { emit(it) }
         } finally {
             release(device)
         }

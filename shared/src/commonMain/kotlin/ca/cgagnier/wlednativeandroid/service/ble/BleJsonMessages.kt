@@ -72,11 +72,18 @@ fun JsonObject.withRid(rid: String): JsonObject {
 class BlePageAssembler(private val json: Json = Json { ignoreUnknownKeys = true }) {
     private val pages = mutableListOf<PageChunk>()
 
+    private var tunnelStatus: Int? = null
+    private var tunnelType: String? = null
+
     fun reset() {
         pages.clear()
+        tunnelStatus = null
+        tunnelType = null
     }
 
     fun accept(page: JsonObject): JsonElement? {
+        page[BleRequest.STATUS]?.jsonPrimitive?.intOrNull?.let { tunnelStatus = it }
+        page[BleRequest.CONTENT_TYPE]?.jsonPrimitive?.contentOrNull?.let { tunnelType = it }
         pages += PageChunk(
             offset = page[BleRequest.OFFSET]?.jsonPrimitive?.intOrNull ?: 0,
             more = page[BleRequest.MORE]?.jsonPrimitive?.booleanOrNull == true,
@@ -84,15 +91,23 @@ class BlePageAssembler(private val json: Json = Json { ignoreUnknownKeys = true 
         )
         if (pages.last().more) return null
         val bytes = pages.sortedBy { it.offset }.fold(ByteArray(0)) { acc, chunk -> acc.concat(chunk.bytes) }
+        val status = tunnelStatus
+        val type = tunnelType
         pages.clear()
+        tunnelStatus = null
+        tunnelType = null
         val text = bytes.decodeToString()
         if (text.isEmpty()) return page
         return try {
             json.parseToJsonElement(text)
         } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
-            // Tunnel pages can be HTML or CSS. Keep the envelope; the decoded text is not JSON.
+            // Tunnel pages can be HTML, CSS, or JS. Hand the bytes back with the HTTP status.
             Logger.withTag("BlePageAssembler").d(e) { "Paged BLE body is not JSON" }
-            page
+            buildJsonObject {
+                put(BleRequest.STATUS, status ?: HTTP_OK)
+                put(BleRequest.CONTENT_TYPE, type ?: "text/plain")
+                put(BleRequest.BODY, text)
+            }
         }
     }
 
@@ -102,6 +117,10 @@ class BlePageAssembler(private val json: Json = Json { ignoreUnknownKeys = true 
     }
 
     private data class PageChunk(val offset: Int, val more: Boolean, val bytes: ByteArray)
+
+    private companion object {
+        const val HTTP_OK = 200
+    }
 }
 
 private fun JsonObject.isPagedEnvelope(): Boolean = containsKey(BleRequest.BODY_BASE64)
