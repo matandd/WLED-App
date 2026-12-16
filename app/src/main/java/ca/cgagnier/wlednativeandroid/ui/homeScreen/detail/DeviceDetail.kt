@@ -22,6 +22,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import ca.cgagnier.wlednativeandroid.R
 import ca.cgagnier.wlednativeandroid.service.websocket.DeviceWithState
+import ca.cgagnier.wlednativeandroid.service.websocket.LinkTransport
 import ca.cgagnier.wlednativeandroid.ui.components.DeviceInfoTwoRows
 import ca.cgagnier.wlednativeandroid.ui.components.DeviceWebView
 import ca.cgagnier.wlednativeandroid.ui.components.LoadingState
@@ -70,6 +71,7 @@ fun DeviceDetail(
                 .fillMaxSize()
                 .clip(shape = MaterialTheme.shapes.large),
         ) {
+            webViewState.serveOverBle = device.linkTransport == LinkTransport.BLE
             DeviceWebView(
                 device.device,
                 state = webViewState,

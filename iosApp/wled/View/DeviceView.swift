@@ -31,7 +31,8 @@ struct DeviceView: View {
         ZStack {
             if renderWebView {
                 WebView(
-                    url: getDeviceAddress(),
+                    url: pageUrl(),
+                    bleDevice: device.linkTransport == .ble ? device.device : nil,
                     reload: $shouldWebViewRefresh,
                     isError: $isWebViewError,
                     isLoading: $isWebViewLoading
@@ -126,6 +127,16 @@ struct DeviceView: View {
             return nil
         }
         return url
+    }
+
+    /// BLE uses a custom scheme because WKWebView cannot intercept http.
+    /// The host is the device MAC, so localStorage stays put when the IP changes.
+    /// It is a different origin from the Wi-Fi `http://` page.
+    func pageUrl() -> URL? {
+        guard device.linkTransport == .ble else { return getDeviceAddress() }
+        let mac = device.device.macAddress.filter { $0.isHexDigit }.lowercased()
+        let host = mac.isEmpty ? "device" : mac
+        return URL(string: "wled-ble://\(host)/")
     }
 
     func getToolbarBadgeCount() -> Int {

@@ -40,6 +40,7 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -91,6 +92,8 @@ import androidx.core.net.toUri
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ca.cgagnier.wlednativeandroid.R
 import ca.cgagnier.wlednativeandroid.model.Device
+import ca.cgagnier.wlednativeandroid.model.hasNetworkAddress
+import ca.cgagnier.wlednativeandroid.model.normalizeWledMac
 import ca.cgagnier.wlednativeandroid.ui.components.LoadingState.Finished
 import ca.cgagnier.wlednativeandroid.ui.components.LoadingState.Loading
 import kotlinx.coroutines.CoroutineScope
@@ -104,6 +107,33 @@ import java.util.Date
 import java.util.Locale
 
 private const val TAG = "ui.components.DeviceWebView"
+
+@Composable
+private fun BlePageRuntime(
+    overBle: Boolean,
+    macAddress: String,
+    webView: WebView,
+    bleSupport: BleWebSupport,
+    onReload: () -> Unit,
+) {
+    val started = remember { mutableStateOf(false) }
+    LaunchedEffect(overBle) {
+        if (started.value) onReload()
+        started.value = true
+    }
+    LaunchedEffect(overBle, macAddress) {
+        if (!overBle) return@LaunchedEffect
+        bleSupport.pushes()?.collect { frame ->
+            webView.evaluateJavascript(pushJavaScript(frame.toString()), null)
+        }
+    }
+}
+
+internal fun controlPageUrl(device: Device, overBle: Boolean): String {
+    if (!overBle || device.hasNetworkAddress()) return device.getDeviceUrl()
+    val mac = normalizeWledMac(device.macAddress).ifEmpty { "device" }
+    return "http://$mac.ble.wled/"
+}
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -184,6 +214,10 @@ fun DeviceWebView(
         }
     }
 
+    val bleSupport = remember(context) { BleWebSupport(context) }
+    bleSupport.device = device
+    bleSupport.enabled = state.serveOverBle
+    client.bleSupport = bleSupport
     client.state = state
     client.navigator = navigator
     chromeClient.state = state
@@ -192,12 +226,21 @@ fun DeviceWebView(
     fun resetWebview() {
         webView.loadUrl("about:blank")
         navigator.reset()
-        Log.i(TAG, "Navigating to ${device.getDeviceUrl()}")
+        val url = controlPageUrl(device, state.serveOverBle)
+        Log.i(TAG, "Navigating to $url")
         state.loadingState = Loading(0.0f)
         state.isError = false
         state.lastLoadedUrl = null
-        navigator.loadUrl(device.getDeviceUrl())
+        navigator.loadUrl(url)
     }
+
+    BlePageRuntime(
+        overBle = state.serveOverBle,
+        macAddress = device.macAddress,
+        webView = webView,
+        bleSupport = bleSupport,
+        onReload = { resetWebview() },
+    )
 
     if (webViewViewModel.displayedDevice == null || webViewViewModel.displayedDevice?.address != device.address) {
         webViewViewModel.displayedDevice = device
@@ -224,6 +267,7 @@ fun DeviceWebView(
                         webView.setBackgroundColor(Color.TRANSPARENT)
                         webChromeClient = chromeClient
                         webViewClient = client
+                        bleSupport.install(webView)
 
                         if (webViewViewModel.firstLoad) {
                             webViewViewModel.firstLoad = false
@@ -237,6 +281,7 @@ fun DeviceWebView(
                 },
                 update = { view ->
                     Log.d(TAG, "update!")
+                    bleSupport.install(view)
 
                     view.setDownloadListener { url, _, contentDisposition, mimetype, _ ->
                         downloadListener(
@@ -317,6 +362,10 @@ class CustomWebViewClient : WebViewClient() {
         internal set
     lateinit var navigator: WebViewNavigator
         internal set
+    internal var bleSupport: BleWebSupport? = null
+
+    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+        bleSupport?.intercept(request) ?: super.shouldInterceptRequest(view, request)
 
     override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
         super.onPageStarted(view, url, favicon)
@@ -551,6 +600,9 @@ class WebViewState(webContent: WebContent) {
      */
     var viewState: Bundle? = null
         internal set
+
+    /** When true, device URLs are served from the bundled UI over BLE. */
+    var serveOverBle: Boolean by mutableStateOf(false)
 
     // We need access to this in the state saver. An internal DisposableEffect or AndroidView
     // onDestroy is called after the state saver and so can't be used.

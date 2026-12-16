@@ -1,9 +1,11 @@
 import SwiftUI
+import Shared
 @preconcurrency import WebKit
 
 struct WebView: UIViewRepresentable {
 
     var url: URL?
+    var bleDevice: Device? = nil
     @Binding var reload: Bool
     @Binding var isError: Bool
     @Binding var isLoading: Bool
@@ -11,8 +13,19 @@ struct WebView: UIViewRepresentable {
 
     static let userAgentApplicationName = "wled-native/1"
 
-    static func makeConfiguration() -> WKWebViewConfiguration {
+    static func makeConfiguration(ble: WledBleController? = nil) -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()
+        if let ble {
+            configuration.setURLSchemeHandler(ble, forURLScheme: "wled-ble")
+            configuration.userContentController.add(ble, name: "wledBle")
+            configuration.userContentController.addUserScript(
+                WKUserScript(
+                    source: WledBleController.shimSource(),
+                    injectionTime: .atDocumentStart,
+                    forMainFrameOnly: false
+                )
+            )
+        }
         // Append to WebKit's default applicationNameForUserAgent (e.g. "Mobile/15E148")
         // instead of replacing customUserAgent so WLED's /Mobi/ check still treats iPhones
         // as mobile while keeping the "wled-native" token expected by integrations like FPP.
@@ -50,7 +63,8 @@ struct WebView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         print("WebView makeUIView")
-        let webView = WKWebView(frame: .zero, configuration: Self.makeConfiguration())
+        let webView = WKWebView(frame: .zero, configuration: Self.makeConfiguration(ble: context.coordinator.ble))
+        context.coordinator.ble.webView = webView
 
         webView.isOpaque = false
         webView.backgroundColor = UIColor.clear
@@ -62,6 +76,8 @@ struct WebView: UIViewRepresentable {
     func updateUIView(_ webView: WKWebView, context: Context) {
         print("WebView updateUIView, current url: \(url, default: "[unknown]")")
         context.coordinator.parent = self
+        context.coordinator.ble.device = bleDevice
+        context.coordinator.ble.webView = webView
         webView.underPageBackgroundColor = .systemBackground
 
         if let url = self.url, url != context.coordinator.lastLoadedUrl {
@@ -118,6 +134,7 @@ extension WebView {
         var parent: WebView
         var lastLoadedUrl: URL?
         var isReloadPending = false
+        let ble = WledBleController()
         private var filePathDestination: URL?
 
         init(_ parent: WebView) {

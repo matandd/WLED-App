@@ -25,6 +25,8 @@ import ca.cgagnier.wlednativeandroid.service.ble.BleCentralProvider
 import ca.cgagnier.wlednativeandroid.service.ble.BleIdentityProvider
 import ca.cgagnier.wlednativeandroid.service.ble.IosBleCentralAdapter
 import ca.cgagnier.wlednativeandroid.service.ble.IosBleIdentity
+import ca.cgagnier.wlednativeandroid.service.ble.WledBlePageClient
+import ca.cgagnier.wlednativeandroid.service.ble.WledBlePushHub
 import ca.cgagnier.wlednativeandroid.service.soundsync.SoundSyncDeviceConfigService
 import ca.cgagnier.wlednativeandroid.service.update.DeviceUpdateManager
 import ca.cgagnier.wlednativeandroid.service.update.ReleaseService
@@ -83,6 +85,8 @@ class KoinContainer private constructor(
     val deviceUpdateManager: DeviceUpdateManager get() = koin.get()
     val githubApi: GithubApi get() = koin.get()
     val deviceApiFactory: DeviceApiFactory get() = koin.get()
+    val wledBlePageClient: WledBlePageClient get() = koin.get()
+    val wledBlePushHub: WledBlePushHub get() = koin.get()
     val soundSyncDeviceConfigService: SoundSyncDeviceConfigService get() = koin.get()
 
     fun close() {
