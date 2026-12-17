@@ -1,6 +1,7 @@
 package ca.cgagnier.wlednativeandroid.service.ble
 
 import ca.cgagnier.wlednativeandroid.model.Device
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
@@ -155,6 +156,7 @@ class WledBlePageClientTest {
 }
 
 private class ScriptGateway(private val handler: (JsonObject) -> JsonElement) : BleRequestGateway {
+    @Throws(BleUnavailableException::class, BleTimeoutException::class, CancellationException::class)
     override suspend fun request(device: Device, body: JsonObject, timeoutMs: Long): JsonElement = handler(body)
 
     override suspend fun readInfoSummary(platformId: String): BleInfoSummary = error("unused")

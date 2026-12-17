@@ -65,10 +65,12 @@ class BleCentralProvider {
 }
 
 interface BleRequestGateway {
+    @Throws(BleUnavailableException::class, BleTimeoutException::class, CancellationException::class)
     suspend fun request(device: Device, body: JsonObject, timeoutMs: Long): JsonElement
     suspend fun readInfoSummary(platformId: String): BleInfoSummary
 
     object Unavailable : BleRequestGateway {
+        @Throws(BleUnavailableException::class, BleTimeoutException::class, CancellationException::class)
         override suspend fun request(device: Device, body: JsonObject, timeoutMs: Long): JsonElement =
             throw BleUnavailableException("Bluetooth is not available")
 

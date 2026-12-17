@@ -10,7 +10,6 @@ final class WledBleController: NSObject, WKURLSchemeHandler, WKScriptMessageHand
         didSet { syncPushes() }
     }
 
-    private var pageClient: WledBlePageClient { AppDatabase.shared.wledBlePageClient }
     private var pushes: WledBlePushHub { AppDatabase.shared.wledBlePushHub }
     private var pushingMac: String?
 
@@ -35,7 +34,7 @@ final class WledBleController: NSObject, WKURLSchemeHandler, WKScriptMessageHand
         Task { [weak self] in
             guard let self else { return }
             do {
-                let result = try await self.pageClient.execute(
+                let result = try await AppDatabase.shared.wledBlePageClient.execute(
                     device: device,
                     method: method,
                     path: path,
@@ -74,9 +73,9 @@ final class WledBleController: NSObject, WKURLSchemeHandler, WKScriptMessageHand
             let result: WledHttpResult
             do {
                 if method.uppercased() == "WS" {
-                    result = try await self.pageClient.websocketSend(device: device, text: payload)
+                    result = try await AppDatabase.shared.wledBlePageClient.websocketSend(device: device, text: payload)
                 } else {
-                    result = try await self.pageClient.execute(
+                    result = try await AppDatabase.shared.wledBlePageClient.execute(
                         device: device,
                         method: method,
                         path: path,
