@@ -2,6 +2,7 @@ package ca.cgagnier.wlednativeandroid.service.ble
 
 import ca.cgagnier.wlednativeandroid.model.Device
 import ca.cgagnier.wlednativeandroid.repository.DeviceRepository
+import kotlin.concurrent.Volatile
 
 /**
  * Writes the phone's BLE identifier into the column for this platform.

@@ -17,6 +17,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.ParcelUuid
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -135,8 +136,8 @@ private class AndroidGattSession(private val context: Context, private val devic
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
             if (newState == BluetoothProfile.STATE_CONNECTED) {
                 if (!gatt.requestMtu(BleJsonProtocol.REQUESTED_MTU)) gatt.discoverServices()
-            } else if (newState == BluetoothProfile.STATE_DISCONNECTED && !ready.isCompleted) {
-                ready.completeExceptionally(BleUnavailableException("Bluetooth disconnected ($status)"))
+            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                failWaiters(BleUnavailableException("Bluetooth disconnected ($status)"))
             }
         }
 
@@ -276,8 +277,23 @@ private class AndroidGattSession(private val context: Context, private val devic
             gatt.writeCharacteristic(characteristic)
         }
         if (!started) throw BleUnavailableException("Bluetooth write was rejected")
-        val ok = withTimeout(WRITE_TIMEOUT_MS) { waiter.await() }
+        val ok = try {
+            withTimeout(WRITE_TIMEOUT_MS) { waiter.await() }
+        } catch (e: TimeoutCancellationException) {
+            writeWaiter = null
+            throw BleUnavailableException("Bluetooth write timed out", e)
+        }
         if (!ok) throw BleUnavailableException("Bluetooth write failed")
+    }
+
+    private fun failWaiters(error: BleUnavailableException) {
+        if (!ready.isCompleted) ready.completeExceptionally(error)
+        val write = writeWaiter
+        writeWaiter = null
+        if (write != null && !write.isCompleted) write.completeExceptionally(error)
+        val info = infoWaiter
+        infoWaiter = null
+        if (info != null && !info.isCompleted) info.completeExceptionally(error)
     }
 
     override suspend fun close() {
@@ -305,7 +321,7 @@ private class AndroidGattSession(private val context: Context, private val devic
 
     private companion object {
         const val CCCD_UUID = "00002902-0000-1000-8000-00805f9b34fb"
-        const val NOTIFY_BUFFER = 64
+        const val NOTIFY_BUFFER = 256
         const val MIN_CHUNK = 20
         const val CONNECT_TIMEOUT_MS = 10_000L
         const val WRITE_TIMEOUT_MS = 5_000L

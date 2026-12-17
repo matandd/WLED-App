@@ -64,9 +64,9 @@ fun JsonObject.withRid(rid: String): JsonObject {
 }
 
 /**
- * Joins v2 paged envelopes (`b64`, `off`, `more`) into the JSON document a single reply would
- * have been. A tunnel body that is not JSON is returned as the last envelope so a later phase
- * can read the bytes; phase 1 JSON reads parse.
+ * Joins v2 paged envelopes (`b64`, `off`, `more`) into the document a single reply would have
+ * been. Tunnel bodies may be many pages and well over 64 KB; the old single-message `maxtx`
+ * does not cap the assembled result. A body that is not JSON is returned as `{st, ct, b}`.
  */
 @OptIn(ExperimentalEncodingApi::class)
 class BlePageAssembler(private val json: Json = Json { ignoreUnknownKeys = true }) {
@@ -90,7 +90,7 @@ class BlePageAssembler(private val json: Json = Json { ignoreUnknownKeys = true 
             bytes = decodePage(page),
         )
         if (pages.last().more) return null
-        val bytes = pages.sortedBy { it.offset }.fold(ByteArray(0)) { acc, chunk -> acc.concat(chunk.bytes) }
+        val bytes = assembleBytes()
         val status = tunnelStatus
         val type = tunnelType
         pages.clear()
@@ -111,6 +111,23 @@ class BlePageAssembler(private val json: Json = Json { ignoreUnknownKeys = true 
         }
     }
 
+    private fun assembleBytes(): ByteArray {
+        val total = pages.sumOf { it.bytes.size }
+        if (total > MAX_ASSEMBLED_BYTES) {
+            pages.clear()
+            tunnelStatus = null
+            tunnelType = null
+            throw BleFramingException("paged BLE body is $total bytes")
+        }
+        val bytes = ByteArray(total)
+        var cursor = 0
+        for (chunk in pages.sortedBy { it.offset }) {
+            chunk.bytes.copyInto(bytes, destinationOffset = cursor)
+            cursor += chunk.bytes.size
+        }
+        return bytes
+    }
+
     private fun decodePage(page: JsonObject): ByteArray {
         val encoded = page[BleRequest.BODY_BASE64]?.jsonPrimitive?.contentOrNull ?: return ByteArray(0)
         return Base64.decode(encoded)
@@ -120,16 +137,10 @@ class BlePageAssembler(private val json: Json = Json { ignoreUnknownKeys = true 
 
     private companion object {
         const val HTTP_OK = 200
+
+        /** Safety cap. A presets file or settings script can be larger than one 16 KB page. */
+        const val MAX_ASSEMBLED_BYTES = 1_048_576
     }
 }
 
 private fun JsonObject.isPagedEnvelope(): Boolean = containsKey(BleRequest.BODY_BASE64)
-
-private fun ByteArray.concat(other: ByteArray): ByteArray {
-    if (isEmpty()) return other
-    if (other.isEmpty()) return this
-    val next = ByteArray(size + other.size)
-    copyInto(next)
-    other.copyInto(next, destinationOffset = size)
-    return next
-}

@@ -12,10 +12,10 @@ final class AppBleCentral: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
     /// Called on the BLE queue. Callers hop to the main actor if they touch UI.
     var onSighting: ((String, String?, Int) -> Void)?
 
-    private static let serviceUUID = CBUUID(string: "6f0e0001-a3c4-4b8e-9d3e-1d7a5e0c2b10")
-    private static let rxUUID = CBUUID(string: "6f0e0002-a3c4-4b8e-9d3e-1d7a5e0c2b10")
-    private static let txUUID = CBUUID(string: "6f0e0003-a3c4-4b8e-9d3e-1d7a5e0c2b10")
-    private static let infoUUID = CBUUID(string: "6f0e0004-a3c4-4b8e-9d3e-1d7a5e0c2b10")
+    private nonisolated(unsafe) static let serviceUUID = CBUUID(string: "6f0e0001-a3c4-4b8e-9d3e-1d7a5e0c2b10")
+    private nonisolated(unsafe) static let rxUUID = CBUUID(string: "6f0e0002-a3c4-4b8e-9d3e-1d7a5e0c2b10")
+    private nonisolated(unsafe) static let txUUID = CBUUID(string: "6f0e0003-a3c4-4b8e-9d3e-1d7a5e0c2b10")
+    private nonisolated(unsafe) static let infoUUID = CBUUID(string: "6f0e0004-a3c4-4b8e-9d3e-1d7a5e0c2b10")
 
     private let queue = DispatchQueue(label: "ca.cgagnier.wled.ble")
     private let logger = Logger(
@@ -28,6 +28,11 @@ final class AppBleCentral: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
     private var peripherals: [String: CBPeripheral] = [:]
     private var listeners: [String: BleGattEvents] = [:]
     private var pendingInfo: Set<String> = []
+    /// Connects waiting for a scan to rediscover the peripheral. After a relaunch, CoreBluetooth
+    /// cannot retrieve it by identifier until it has been seen again.
+    private var pendingConnects: [String: BleGattEvents] = [:]
+    private var connectScanActive = false
+    private let connectScanTimeout: TimeInterval = 8
 
     func setScanListener(listener: BleGattEvents?) {
         queue.async { [weak self] in
@@ -52,7 +57,7 @@ final class AppBleCentral: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
         queue.async { [weak self] in
             guard let self else { return }
             self.wantsScan = false
-            self.manager?.stopScan()
+            if self.pendingConnects.isEmpty { self.manager?.stopScan() }
         }
     }
 
@@ -97,7 +102,7 @@ final class AppBleCentral: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
     }
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        guard central.state == .poweredOn, wantsScan else {
+        guard central.state == .poweredOn, wantsScan || !pendingConnects.isEmpty else {
             if central.state == .unauthorized || central.state == .poweredOff {
                 logger.error("Bluetooth is not available: \(central.state.rawValue)")
             }
@@ -118,6 +123,11 @@ final class AppBleCentral: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
         let platformId = peripheral.identifier.uuidString
         peripherals[platformId] = peripheral
         peripheral.delegate = self
+        if let waiting = pendingConnects.removeValue(forKey: platformId) {
+            listeners[platformId] = waiting
+            stopConnectScanIfIdle()
+            central.connect(peripheral, options: nil)
+        }
         let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name
         let rssi = RSSI.intValue
         onSighting?(platformId, name, Int(rssi))
@@ -205,14 +215,38 @@ final class AppBleCentral: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
     private func connectOnQueue(platformId: String, listener: BleGattEvents) {
         let central = ensureManager()
         listeners[platformId] = listener
-        let peripheral = resolve(platformId: platformId, central: central)
-        guard let peripheral else {
-            listener.onFailed(platformId: platformId, message: "peripheral not found")
+        guard let peripheral = resolve(platformId: platformId, central: central) else {
+            pendingConnects[platformId] = listener
+            startConnectScan(central)
+            queue.asyncAfter(deadline: .now() + connectScanTimeout) { [weak self] in
+                guard let self, let waiting = self.pendingConnects.removeValue(forKey: platformId) else { return }
+                self.stopConnectScanIfIdle()
+                waiting.onFailed(platformId: platformId, message: "peripheral not found")
+            }
             return
         }
+        connectResolved(peripheral, platformId: platformId, central: central)
+    }
+
+    private func connectResolved(_ peripheral: CBPeripheral, platformId: String, central: CBCentralManager) {
         peripherals[platformId] = peripheral
         peripheral.delegate = self
         central.connect(peripheral, options: nil)
+    }
+
+    private func startConnectScan(_ central: CBCentralManager) {
+        connectScanActive = true
+        guard central.state == .poweredOn else { return }
+        central.scanForPeripherals(
+            withServices: [Self.serviceUUID],
+            options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]
+        )
+    }
+
+    private func stopConnectScanIfIdle() {
+        guard pendingConnects.isEmpty, connectScanActive else { return }
+        connectScanActive = false
+        if !wantsScan { manager?.stopScan() }
     }
 
     private func resolve(platformId: String, central: CBCentralManager) -> CBPeripheral? {

@@ -1,6 +1,7 @@
 package ca.cgagnier.wlednativeandroid.service.ble
 
 import ca.cgagnier.wlednativeandroid.service.api.defaultJson
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -17,6 +18,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlin.concurrent.Volatile
 
 /**
  * One request in flight over a connected peripheral.
@@ -38,6 +40,10 @@ class BleLink(
     private var pending: CompletableDeferred<JsonElement>? = null
     private var pendingRid: String? = null
     private var closed = false
+
+    /** Set when a page of a multi-page reply arrives, so the wait is extended instead of failing. */
+    @Volatile
+    private var sawPage = false
 
     private val _pushes = MutableSharedFlow<JsonObject>(
         extraBufferCapacity = PUSH_BUFFER,
@@ -75,11 +81,16 @@ class BleLink(
     }
 
     fun close() {
+        if (closed) return
         closed = true
         collectJob?.cancel()
         collectJob = null
-        pending?.cancel()
+        val waiter = pending
         pending = null
+        pendingRid = null
+        if (waiter != null && !waiter.isCompleted) {
+            waiter.completeExceptionally(BleUnavailableException("Bluetooth link closed"))
+        }
     }
 
     private suspend fun sendOnce(payload: JsonObject, rid: String, timeoutMs: Long): JsonElement {
@@ -87,17 +98,35 @@ class BleLink(
         pending = waiter
         pendingRid = rid
         pages.reset()
+        sawPage = false
         val bytes = json.encodeToString(JsonObject.serializer(), payload).encodeToByteArray()
         val chunkSize = peripheral.chunkSize().coerceIn(MIN_CHUNK, BleJsonProtocol.MAX_WRITE_CHUNK)
         for (chunk in BleJsonFraming.frame(bytes, chunkSize)) {
             peripheral.write(chunk, withResponse = true)
         }
-        return try {
-            withTimeout(timeoutMs) { waiter.await() }
-        } catch (e: TimeoutCancellationException) {
-            if (pending === waiter) pending = null
-            throw BleTimeoutException("no reply to rid=$rid", e)
+        return awaitReply(waiter, rid, timeoutMs)
+    }
+
+    /**
+     * Each page of a tunnel body (presets and other files can exceed 64 KB) restarts the wait.
+     * A silent gap of [timeoutMs] still fails the request.
+     */
+    private suspend fun awaitReply(
+        waiter: CompletableDeferred<JsonElement>,
+        rid: String,
+        timeoutMs: Long,
+    ): JsonElement {
+        while (!waiter.isCompleted) {
+            sawPage = false
+            try {
+                return withTimeout(timeoutMs) { waiter.await() }
+            } catch (e: TimeoutCancellationException) {
+                if (sawPage && !waiter.isCompleted) continue
+                if (pending === waiter) pending = null
+                throw BleTimeoutException("no reply to rid=$rid", e)
+            }
         }
+        return waiter.await()
     }
 
     private fun onChunk(chunk: ByteArray) {
@@ -127,7 +156,15 @@ class BleLink(
     private fun onPage(page: JsonObject) {
         val rid = page.ridOrNull()
         if (pendingRid != null && rid != null && rid != pendingRid) return
-        val document = pages.accept(page) ?: return
+        sawPage = true
+        val document = try {
+            pages.accept(page)
+        } catch (e: BleFramingException) {
+            pages.reset()
+            pending?.completeExceptionally(e)
+            pending = null
+            return
+        } ?: return
         completeIfMatched(document, ridAlreadyChecked = true)
     }
 
@@ -160,12 +197,14 @@ class BleLink(
 
 class BleTimeoutException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
-class BleUnavailableException(message: String) : Exception(message)
+class BleUnavailableException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /** A connected GATT session. [chunkSize] is the maximum ATT payload, header included. */
 interface BlePeripheral {
     fun chunkSize(): Int
     val notifications: Flow<ByteArray>
+
+    @Throws(BleUnavailableException::class, BleTimeoutException::class, CancellationException::class)
     suspend fun write(value: ByteArray, withResponse: Boolean)
     suspend fun close()
 }

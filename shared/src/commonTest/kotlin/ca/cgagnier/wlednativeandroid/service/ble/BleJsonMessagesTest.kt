@@ -88,4 +88,33 @@ class BleJsonMessagesTest {
         )
         assertEquals(document, done.toString())
     }
+
+    @OptIn(ExperimentalEncodingApi::class)
+    @Test
+    fun pagedBodyLargerThan64KiBIsReassembled() {
+        val payload = "x".repeat(OVER_64K)
+        val document = """{"css":"$payload"}"""
+        val bytes = document.encodeToByteArray()
+        val split = bytes.size / 2
+        val assembler = BlePageAssembler(json)
+        assertNull(assembler.accept(page(bytes.copyOfRange(0, split), offset = 0, more = true)))
+        val done = assembler.accept(page(bytes.copyOfRange(split, bytes.size), offset = split, more = false))
+        val text = done.toString()
+        assertTrue(text.contains(payload))
+        assertTrue(bytes.size > OVER_64K)
+    }
+
+    @OptIn(ExperimentalEncodingApi::class)
+    private fun page(bytes: ByteArray, offset: Int, more: Boolean) = buildJsonObject {
+        put("rid", "10")
+        put("st", 200)
+        put("ct", "application/json")
+        put("off", offset)
+        put("more", more)
+        put("b64", Base64.encode(bytes))
+    }
+
+    private companion object {
+        const val OVER_64K = 70_000
+    }
 }

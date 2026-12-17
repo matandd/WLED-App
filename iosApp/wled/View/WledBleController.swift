@@ -10,8 +10,8 @@ final class WledBleController: NSObject, WKURLSchemeHandler, WKScriptMessageHand
         didSet { syncPushes() }
     }
 
-    private let pageClient = AppDatabase.shared.wledBlePageClient
-    private let pushes = AppDatabase.shared.wledBlePushHub
+    private var pageClient: WledBlePageClient { AppDatabase.shared.wledBlePageClient }
+    private var pushes: WledBlePushHub { AppDatabase.shared.wledBlePushHub }
     private var pushingMac: String?
 
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
@@ -41,9 +41,17 @@ final class WledBleController: NSObject, WKURLSchemeHandler, WKScriptMessageHand
                     path: path,
                     body: body
                 )
+                if Self.isSkin(path), result.status != 200 {
+                    self.finish(urlSchemeTask, status: 200, mime: "text/css", body: Data())
+                    return
+                }
                 let data = Data(result.body.utf8)
                 self.finish(urlSchemeTask, status: Int(result.status), mime: result.mimeType, body: data)
             } catch {
+                if Self.isSkin(path) {
+                    self.finish(urlSchemeTask, status: 200, mime: "text/css", body: Data())
+                    return
+                }
                 self.finish(urlSchemeTask, status: 502, mime: "text/plain", body: Data(error.localizedDescription.utf8))
             }
         }
@@ -85,7 +93,8 @@ final class WledBleController: NSObject, WKURLSchemeHandler, WKScriptMessageHand
         }
     }
 
-    func onPush(json: String) {
+    // Called from a Kotlin coroutine off the main actor. The class is MainActor-isolated.
+    nonisolated func onPush(json: String) {
         let js = "window.__wledBlePush(\(WledWebRouterKt.jsStringLiteral(value: json)))"
         DispatchQueue.main.async { [weak self] in
             self?.webView?.evaluateJavaScript(js, completionHandler: nil)
@@ -125,6 +134,11 @@ final class WledBleController: NSObject, WKURLSchemeHandler, WKScriptMessageHand
         let flat = Bundle.main.url(forResource: name, withExtension: nil)
         guard let url = nested ?? flat else { return nil }
         return try? Data(contentsOf: url)
+    }
+
+    private static func isSkin(_ path: String) -> Bool {
+        let bare = path.split(separator: "?", maxSplits: 1).first.map(String.init) ?? path
+        return bare == "/skin.css" || bare.hasSuffix("/skin.css")
     }
 
     private static func path(of url: URL?) -> String {

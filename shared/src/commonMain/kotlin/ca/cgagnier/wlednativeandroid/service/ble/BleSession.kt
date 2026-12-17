@@ -3,6 +3,8 @@ package ca.cgagnier.wlednativeandroid.service.ble
 import ca.cgagnier.wlednativeandroid.model.Device
 import ca.cgagnier.wlednativeandroid.model.platformBleId
 import ca.cgagnier.wlednativeandroid.service.api.defaultJson
+import co.touchlab.kermit.Logger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -13,6 +15,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlin.concurrent.Volatile
 
 data class BleSighting(val platformId: String, val name: String?, val rssi: Int)
 
@@ -36,7 +39,11 @@ interface BleCentral {
     val sightings: Flow<BleSighting>
     fun startScan()
     fun stopScan()
+
+    @Throws(BleUnavailableException::class, BleTimeoutException::class, CancellationException::class)
     suspend fun open(platformId: String): BlePeripheral
+
+    @Throws(BleUnavailableException::class, BleTimeoutException::class, CancellationException::class)
     suspend fun readInfo(platformId: String): ByteArray
 }
 
@@ -82,6 +89,7 @@ class BleSessionManager(
     private val mutex = Mutex()
     private val sessions = mutableMapOf<String, LiveSession>()
 
+    @Throws(BleUnavailableException::class, CancellationException::class)
     suspend fun acquire(device: Device): BleLink {
         val platformId = device.platformBleId()
             ?: throw BleUnavailableException("Device ${device.macAddress} has no BLE id")
@@ -112,16 +120,27 @@ class BleSessionManager(
                 session
             }
         }
-        closing?.link?.close()
-        closing?.peripheral?.close()
+        if (closing == null) return
+        closing.link.close()
+        closePeripheral(closing.peripheral)
     }
 
+    @Throws(BleUnavailableException::class, BleTimeoutException::class, CancellationException::class)
     override suspend fun request(device: Device, body: JsonObject, timeoutMs: Long): JsonElement {
         val link = acquire(device)
+        var dead = false
         return try {
             link.request(body, timeoutMs)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: BleUnavailableException) {
+            dead = true
+            throw e
+        } catch (e: BleTimeoutException) {
+            dead = true
+            throw e
         } finally {
-            release(device)
+            if (dead) evict(device, link) else releaseLink(device, link)
         }
     }
 
@@ -130,7 +149,55 @@ class BleSessionManager(
         try {
             link.pushes.collect { emit(it) }
         } finally {
-            release(device)
+            releaseLink(device, link)
+        }
+    }
+
+    /**
+     * Drops a link that failed (disconnected peripheral, failed write, or no reply) so the next
+     * request opens a fresh GATT connection instead of reusing the dead one.
+     */
+    private suspend fun evict(device: Device, link: BleLink) {
+        val closing = takeSession(device, link, drop = true) ?: return
+        closing.link.close()
+        closePeripheral(closing.peripheral)
+    }
+
+    private suspend fun releaseLink(device: Device, link: BleLink) {
+        val closing = takeSession(device, link, drop = false) ?: return
+        closing.link.close()
+        closePeripheral(closing.peripheral)
+    }
+
+    private suspend fun takeSession(device: Device, link: BleLink, drop: Boolean): LiveSession? {
+        val platformId = device.platformBleId() ?: return null
+        return mutex.withLock {
+            val session = sessions[platformId]
+            if (session == null || session.link !== link) {
+                null
+            } else if (drop) {
+                sessions.remove(platformId)
+                session
+            } else {
+                session.leases--
+                if (session.leases > 0) {
+                    null
+                } else {
+                    sessions.remove(platformId)
+                    session
+                }
+            }
+        }
+    }
+
+    private suspend fun closePeripheral(peripheral: BlePeripheral) {
+        try {
+            peripheral.close()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            // The stack is already gone. The next request opens a new GATT connection.
+            Logger.withTag("BleSession").d(e) { "BLE peripheral already closed" }
         }
     }
 

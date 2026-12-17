@@ -2,6 +2,8 @@ package ca.cgagnier.wlednativeandroid.service.ble
 
 import ca.cgagnier.wlednativeandroid.model.Device
 import ca.cgagnier.wlednativeandroid.service.api.defaultJson
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -26,7 +28,21 @@ class WledBlePageClient(
     private val netAttempts: Int = NET_ATTEMPTS,
     private val netDelayMs: Long = NET_DELAY_MS,
 ) {
+    /**
+     * BLE failures become an HTTP error for the page. Letting [BleUnavailableException] cross
+     * into Swift aborts the process on Kotlin/Native.
+     *
+     * TODO(ble-presets): do not special-case GET /presets.json. Firmware that aborted while
+     * tunnelling that file is being fixed to stream large bodies in chunks. This client already
+     * reassembles those pages.
+     */
+    @Throws(CancellationException::class)
     suspend fun execute(device: Device, method: String, path: String, body: String?): WledHttpResult {
+        val result = guarded { executeUnguarded(device, method, path, body) }
+        return softenMissingSkin(path, result)
+    }
+
+    private suspend fun executeUnguarded(device: Device, method: String, path: String, body: String?): WledHttpResult {
         val decision = WledWebRouter.decide(method, path)
         return when (decision.kind) {
             WledRouteDecision.JSON -> jsonRead(device, decision)
@@ -37,7 +53,23 @@ class WledBlePageClient(
         }
     }
 
-    suspend fun websocketSend(device: Device, text: String): WledHttpResult {
+    @Throws(CancellationException::class)
+    suspend fun websocketSend(device: Device, text: String): WledHttpResult =
+        guarded { websocketSendUnguarded(device, text) }
+
+    private suspend fun guarded(block: suspend () -> WledHttpResult): WledHttpResult = try {
+        block()
+    } catch (e: TimeoutCancellationException) {
+        text(HTTP_GATEWAY_TIMEOUT, e.message ?: "Bluetooth timed out")
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: BleTimeoutException) {
+        text(HTTP_GATEWAY_TIMEOUT, e.message ?: "Bluetooth timed out")
+    } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+        text(HTTP_BAD_GATEWAY, e.message ?: "Bluetooth request failed")
+    }
+
+    private suspend fun websocketSendUnguarded(device: Device, text: String): WledHttpResult {
         val parsed = try {
             json.parseToJsonElement(text)
         } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
@@ -123,6 +155,14 @@ class WledBlePageClient(
 
     private fun text(status: Int, body: String) = WledHttpResult(status, "text/plain", body)
 
+    private fun softenMissingSkin(path: String, result: WledHttpResult): WledHttpResult {
+        val bare = path.substringBefore('?')
+        val missing = bare == "/skin.css" || bare.endsWith("/skin.css")
+        if (!missing || result.status == HTTP_OK) return result
+        // No custom skin. The UI treats a failed stylesheet load as "Init failed".
+        return WledHttpResult(HTTP_OK, "text/css", "")
+    }
+
     private fun isLivePreview(obj: JsonObject): Boolean {
         if (obj.size != 1 || !obj.containsKey("lv")) return false
         return true
@@ -155,5 +195,7 @@ class WledBlePageClient(
         const val HTTP_SERVER_ERROR = 500
         const val HTTP_UNAVAILABLE = 503
         const val HTTP_NOT_IMPLEMENTED = 501
+        const val HTTP_BAD_GATEWAY = 502
+        const val HTTP_GATEWAY_TIMEOUT = 504
     }
 }

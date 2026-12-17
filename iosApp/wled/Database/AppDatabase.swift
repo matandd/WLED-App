@@ -21,6 +21,8 @@ final class AppDatabase: Sendable {
     // Computed because `any RepositoryDao` (an Obj-C protocol existential) is not Sendable in Swift 6;
     // Koin's `repositoryDao` binding returns a singleton instance.
     var repositoryDao: any RepositoryDao { koinContainer.repositoryDao }
+    var wledBlePageClient: WledBlePageClient { koinContainer.wledBlePageClient }
+    var wledBlePushHub: WledBlePushHub { koinContainer.wledBlePushHub }
     let versionWithAssetsRepository: VersionWithAssetsRepository
     let userPreferencesRepository: UserPreferencesRepository
     let releaseService: ReleaseService

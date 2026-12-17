@@ -1,6 +1,8 @@
 package ca.cgagnier.wlednativeandroid.service.ble
 
 import ca.cgagnier.wlednativeandroid.model.Device
+import co.touchlab.kermit.Logger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -21,8 +23,16 @@ class WledBlePushHub(
     fun start(device: Device, listener: WledPushListener) {
         job?.cancel()
         job = scope.launch {
-            sessions.rawPushes(device).collect { frame ->
-                listener.onPush(json.encodeToString(kotlinx.serialization.json.JsonObject.serializer(), frame))
+            try {
+                sessions.rawPushes(device).collect { frame ->
+                    val text = json.encodeToString(kotlinx.serialization.json.JsonObject.serializer(), frame)
+                    listener.onPush(text)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+                // A dropped BLE link must not escape this launch: uncaught exceptions abort the app on iOS.
+                Logger.withTag("WledBlePushHub").d(e) { "BLE push stream ended for " + device.macAddress }
             }
         }
     }

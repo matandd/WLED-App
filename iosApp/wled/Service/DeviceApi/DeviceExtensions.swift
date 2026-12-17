@@ -30,7 +30,10 @@ extension Device {
             skipUpdateTag: skipUpdateTag,
             branch: branch,
             lastSeen: lastSeen,
-            repositoryId: Repository.companion.DEFAULT_ID
+            repositoryId: Repository.companion.DEFAULT_ID,
+            bleIdAndroid: nil,
+            bleIdIos: nil,
+            bleCapable: false
         )
     }
 
@@ -54,7 +57,10 @@ extension Device {
             skipUpdateTag: skipUpdateTag ?? self.skipUpdateTag,
             branch: branch ?? self.branch,
             lastSeen: lastSeen ?? self.lastSeen,
-            repositoryId: repositoryId ?? self.repositoryId
+            repositoryId: repositoryId ?? self.repositoryId,
+            bleIdAndroid: self.bleIdAndroid,
+            bleIdIos: self.bleIdIos,
+            bleCapable: self.bleCapable
         )
     }
 

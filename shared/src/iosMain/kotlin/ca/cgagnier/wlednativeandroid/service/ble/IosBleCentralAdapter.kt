@@ -1,6 +1,7 @@
 package ca.cgagnier.wlednativeandroid.service.ble
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -88,16 +89,11 @@ private class IosBlePeripheral(private val platformId: String, private val clien
         }
 
         override fun onDisconnected(platformId: String) {
-            if (!ready.isCompleted) {
-                ready.completeExceptionally(BleUnavailableException("Bluetooth disconnected"))
-            }
+            failWaiters(BleUnavailableException("Bluetooth disconnected"))
         }
 
         override fun onFailed(platformId: String, message: String) {
-            val error = BleUnavailableException(message)
-            if (!ready.isCompleted) ready.completeExceptionally(error)
-            writeWaiter?.completeExceptionally(error)
-            infoWaiter?.completeExceptionally(error)
+            failWaiters(BleUnavailableException(message))
         }
     }
 
@@ -120,8 +116,23 @@ private class IosBlePeripheral(private val platformId: String, private val clien
         val waiter = CompletableDeferred<Boolean>()
         writeWaiter = waiter
         client.writeCharacteristic(platformId, value, withResponse)
-        val ok = withTimeout(WRITE_TIMEOUT_MS) { waiter.await() }
+        val ok = try {
+            withTimeout(WRITE_TIMEOUT_MS) { waiter.await() }
+        } catch (e: TimeoutCancellationException) {
+            writeWaiter = null
+            throw BleUnavailableException("Bluetooth write timed out", e)
+        }
         if (!ok) throw BleUnavailableException("Bluetooth write failed")
+    }
+
+    private fun failWaiters(error: BleUnavailableException) {
+        if (!ready.isCompleted) ready.completeExceptionally(error)
+        val write = writeWaiter
+        writeWaiter = null
+        if (write != null && !write.isCompleted) write.completeExceptionally(error)
+        val info = infoWaiter
+        infoWaiter = null
+        if (info != null && !info.isCompleted) info.completeExceptionally(error)
     }
 
     override suspend fun close() {
@@ -129,7 +140,7 @@ private class IosBlePeripheral(private val platformId: String, private val clien
     }
 
     private companion object {
-        const val NOTIFY_BUFFER = 64
+        const val NOTIFY_BUFFER = 256
         const val DEFAULT_CHUNK = 20
         const val CONNECT_TIMEOUT_MS = 10_000L
         const val WRITE_TIMEOUT_MS = 5_000L

@@ -118,6 +118,28 @@ class WledBlePageClientTest {
     }
 
     @Test
+    fun disconnectIsAnHttpErrorInsteadOfAThrownException() = runTest {
+        val gateway = ScriptGateway { throw BleUnavailableException("Bluetooth disconnected") }
+        val result = WledBlePageClient(gateway).execute(device(), "GET", "/json/si", null)
+        assertEquals(502, result.status)
+    }
+
+    @Test
+    fun missingSkinStylesheetIsEmptyCss() = runTest {
+        val gateway = ScriptGateway {
+            buildJsonObject {
+                put("st", 404)
+                put("ct", "text/plain")
+                put("b", "not found")
+            }
+        }
+        val result = WledBlePageClient(gateway).execute(device(), "GET", "/skin.css", null)
+        assertEquals(200, result.status)
+        assertEquals("text/css", result.mimeType)
+        assertEquals("", result.body)
+    }
+
+    @Test
     fun livePreviewWebsocketSendIsNotForwarded() = runTest {
         var calls = 0
         val gateway = ScriptGateway {
